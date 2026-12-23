@@ -1,0 +1,16 @@
+[project]
+name = "anchorscad-linear"
+branch = "main"
+remote = "origin"
+tag_prefix = "v"
+github_repo = "owebeeone/anchorscad-linear"
+
+[python]
+manifest = "pyproject.toml"
+version = "static"
+
+[release]
+checks = [
+  ["uv", "run", "--with", "pytest", "--python", "3.10", "python", "-m", "pytest", "-o", "python_files=*_test.py", "-q"],
+  ["uv", "build", "--out-dir", "dist"],
+]
