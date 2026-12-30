@@ -470,9 +470,14 @@ class GMatrix(object):
         return not self == other
     
     def descale(self) -> 'GMatrix':
-        '''Returns a matrix with a scale of 1 but unchanged rotation and translation.'''
-        vecs = tuple(GVector(self.A[i][0:3]).N for i in range(3))
-        return translate(self.A[0:3, -1]) * self.from_zyx_axis(*vecs)
+        """Remove stretch using the orthogonal polar factor, retaining reflections."""
+        basis = self.m[:3, :3]
+        left, values, right_t = np.linalg.svd(basis)
+        if values[-1] <= values[0] * 3 * np.finfo(values.dtype).eps:
+            raise MatrixInvalidError("Cannot recover orientation from a collapsed axis")
+        result = self.m.astype(float)
+        result[:3, :3] = left @ right_t
+        return GMatrix(result)
 
     def length(self):
         '''Returns the Euclidian length of all components in the matrix.'''
@@ -567,9 +572,12 @@ def clean_equal(v1: float, v2: float, epsilon: float=1.e-13) -> float:
         return True
     return False
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class Angle(ABC):
-    '''Abstract class for angles.'''
+    """Signed angles compare and hash by degrees rounded to 11 decimal places.
+
+    Full turns are retained. Sine/cosine pairs use the principal atan2 value.
+    """
 
     @abstractmethod
     def radians(self) -> float:
@@ -646,10 +654,19 @@ class Angle(ABC):
         '''Returns False if the angle is 0, True otherwise.'''
         pass
     
-    def __eq__(self, other: 'Angle') -> bool:
-        '''Returns True if the angles are equal.'''
-        return clean_equal(self.radians(), other.radians())
-    
+    def _key(self):
+        # One transitive comparison across units. Keep signed sweep turns.
+        # Sine/cosine pairs represent the principal angle returned by atan2.
+        return round(float(self.degrees()), 11)
+
+    def __eq__(self, other):
+        if not isinstance(other, Angle):
+            return NotImplemented
+        return self._key() == other._key()
+
+    def __hash__(self):
+        return hash(self._key())
+
     def sweepRadians(self, positive_dir: bool, non_zero:bool = True) -> float:
         '''Returns the sweep angle in the positive or negative direction.
         Args:
@@ -676,7 +693,7 @@ class Angle(ABC):
         return radians - 2 * np.pi * (2 * n + 1)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class AngleDegrees(Angle):
     degrees_v: float
     
@@ -714,18 +731,8 @@ class AngleDegrees(Angle):
         '''Returns subtraction of angles.'''
         return AngleDegrees(self.degrees() - other.degrees())
     
-    def __eq__(self, other: 'Angle') -> bool:
-        '''Returns True if the angles are equal.'''
-        if isinstance(other, AngleSinCos):
-            sinr_cosr = self.sinr_cosr()
-            return clean_equal(
-                    sinr_cosr[0], other.sinr_cosr_v[0]
-                ) and clean_equal(
-                    sinr_cosr[1], other.sinr_cosr_v[1])
-        return clean_equal(self.degrees_v, other.degrees())
 
-
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class AngleRadians(Angle):
     radians_v: float
 
@@ -747,26 +754,15 @@ class AngleRadians(Angle):
     def __bool__(self) -> bool:
         return not clean_equal(self.radians_v, 0.0)
     
-    def __eq__(self, other: 'Angle') -> bool:
-        '''Returns True if the angles are equal.'''
-        if isinstance(other, AngleSinCos):
-            sinr_cosr = self.sinr_cosr()
-            return clean_equal(
-                    sinr_cosr[0], other.sinr_cosr_v[0]
-                ) and clean_equal(
-                    sinr_cosr[1], other.sinr_cosr_v[1])
-        return clean_equal(self.radians_v, other.radians())
-    
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class AngleSinCos(Angle):
-    sinr_cosr_v: np.ndarray
-    
+    sinr_cosr_v: Tuple[float, float]
+
     def __post_init__(self):
-        if not isinstance(self.sinr_cosr_v, np.ndarray) or self.sinr_cosr_v.flags.writeable:
-            sinr_cosr = np.array(self.sinr_cosr_v)
-            sinr_cosr.flags.writeable = False
-            _field_assign(self, 'sinr_cosr_v', sinr_cosr)
+        # Even a read-only array permits metadata changes. Own immutable scalars.
+        sine, cosine = self.sinr_cosr_v
+        _field_assign(self, 'sinr_cosr_v', (float(sine), float(cosine)))
 
     def radians(self) -> float:
         return np.arctan2(self.sinr_cosr_v[0], self.sinr_cosr_v[1])
@@ -774,8 +770,8 @@ class AngleSinCos(Angle):
     def degrees(self) -> float:
         return to_degrees(self.radians())
     
-    def sinr_cosr(self) -> Tuple[float, float]:
-        return self.sinr_cosr_v
+    def sinr_cosr(self) -> np.ndarray:
+        return np.frombuffer(np.asarray(self.sinr_cosr_v).tobytes(), dtype=float)
     
     def inv(self) -> 'AngleSinCos':
         return AngleSinCos((-self.sinr_cosr_v[0], self.sinr_cosr_v[1]))
@@ -805,15 +801,7 @@ class AngleSinCos(Angle):
         '''Returns subtraction of angles.'''
         return self.__add__(-other)
     
-    def __eq__(self, other: 'Angle') -> bool:
-        '''Returns True if the angles are equal.'''
-        sinr_cosr = other.sinr_cosr()
-        return clean_equal(
-                sinr_cosr[0], self.sinr_cosr_v[0]
-            ) and clean_equal(
-                sinr_cosr[1], self.sinr_cosr_v[1])
-    
-    
+
 def angle(degrees: Union[Angle, float, None]=0, 
           radians: Union[float, None]=None, 
           sinr_cosr: Union[Tuple[float, float], None]=None,
@@ -1124,11 +1112,14 @@ def rot_to_V(from_v: GVector, to_v: GVector) -> GMatrix:
 
     cross = from_vn.cross3D(to_vn)
     sinr = cross.length()
-    # If the rotation is very small just return the identity
-    if abs(sinr) < 1e-12:
-        return IDENTITY.copy()
     cosr = from_vn.dot3D(to_vn)
-    
+    if sinr < 1e-12:
+        if cosr >= 0:
+            return IDENTITY.copy()
+        # A half-turn has no unique axis. Pick a stable perpendicular.
+        basis = (X_AXIS, Y_AXIS, Z_AXIS)[np.argmin(np.abs(from_vn.A[:3]))]
+        return rotVSinCos(from_vn.cross3D(basis), 0., -1.)
+
     return rotVSinCos(cross, sinr, cosr)
 
 def rotAlign(preserve_axis: GVector, align_preserve_axis: GVector, plane_axis: GVector) -> GMatrix:
@@ -1299,9 +1290,9 @@ def distance_between_point_plane(point: GMatrix, plane: GMatrix) -> float:
     Returns:
       distance: The perpendicular distance from the point to the plane.
     '''
-    # Extract the plane's normal vector (Z-axis) from the columns and normalize it
-    # In a transformation matrix, the Z axis is the 3rd column (index 2)
-    plane_normal = GVector(plane.A.T[2][:3]).N
+    # Transform the local plane covector, preserving the side of positive Z.
+    normal = np.linalg.solve(plane.A[:3, :3].T, [0., 0., 1.])
+    plane_normal = GVector(normal).N
 
     # Extract the translation vectors
     plane_translation = plane.get_translation()  # GVector
