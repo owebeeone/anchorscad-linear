@@ -1,5 +1,10 @@
-"""Linear algebra package for AnchorSCAD"""
+"""Linear algebra package for AnchorSCAD."""
+
+from importlib import metadata as _metadata
 
 from .linear import *
 
-__version__ = '0.1.0'
+try:
+    __version__ = _metadata.version("anchorscad-linear")
+except _metadata.PackageNotFoundError:
+    __version__ = "unknown"  # Uninstalled source checkout.

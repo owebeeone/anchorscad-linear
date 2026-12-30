@@ -29,7 +29,9 @@ GVector([0.4999999999999999, -0.4999999999999999, 0.7071067811865476, 1.0])
 '''
 
 import numbers
+from math import dist as _dist, hypot as _hypot, isfinite as _isfinite
 import numpy as np
+from collections.abc import Sequence as _Sequence
 from typing import Callable, Tuple, Any, Union, List
 from dataclasses import dataclass, MISSING
 from abc import ABC, abstractmethod
@@ -121,13 +123,19 @@ LIST_4_FLOAT = list_of(strict_float, len_min_max=(4, 4), fill_to_min=0.0)
 LIST_3_4_FLOAT = list_of(strict_float, len_min_max=(3, 4), fill_to_min=None)
 LIST_3_4X4_FLOAT = list_of(LIST_4_FLOAT, len_min_max=(3, 4))
 
+_Components = Union[_Sequence[float], np.ndarray]
+_VectorInput = Union["GVector", _Components]
+_MatrixInput = Union["GMatrix", _Sequence[_Components], np.ndarray]
+_Scalar = Union[np.floating, np.integer]
+
+
 class GVector(object):
     '''A 3D (4x) vector.
     
     GVectors are not general 4 length vectors. The last/4th element is always 1.
     
     '''
-    def __init__(self, v):
+    def __init__(self, v: _VectorInput) -> None:
         '''
         Args:
             v: a length 3 or 4 list, iterable, numpy.matrix or numpy.ndarray. The
@@ -248,18 +256,18 @@ class GVector(object):
     def __len__(self):
         return np.shape(self.v)[0]
 
-    def dot3D(self, other):
+    def dot3D(self, other: 'GVector') -> _Scalar:
         '''
         Returns the dot product being the product of the length of the self and other
         vectors and cos(andgle between the vectors self and other).
         '''
         return np.sum(self.v[0:3] * other.v[0:3])
 
-    def length(self):
+    def length(self) -> np.floating:
         '''Returns the length of this 3D vector.'''
         return np.sqrt(self.dot3D(self))
 
-    def is_approx_equal(self, other, error=1.e-12):
+    def is_approx_equal(self, other: _VectorInput, error: float = 1.e-12) -> np.bool_:
         '''Returns true of the other vector is approximately equal to this.
         Args:
             other: The value to compare this to.
@@ -268,13 +276,13 @@ class GVector(object):
         return (self - other).length() < error
 
     @property
-    def N(self):
+    def N(self) -> 'GVector':
         '''
         Returns a new normalized (length 1 same direction) vector.
         '''
         return GVector(self.v[0:3] / self.length())
 
-    def cross3D(self, other):
+    def cross3D(self, other: _VectorInput) -> 'GVector':
         '''
         Returns a cross product of this vector and other.
         The resulting vector is perpendicular to both self and other 
@@ -292,37 +300,37 @@ class GVector(object):
                     1.0])
 
     @property
-    def L(self):
+    def L(self) -> list[float]:
         '''Returns the Python list equivalent of this vector.'''
         return self.v.tolist()
 
     @property
-    def A(self):
+    def A(self) -> np.ndarray:
         '''Returns the numpy.array equivalent of this vector.'''
         return self.v
 
     @property
-    def A3(self):
+    def A3(self) -> np.ndarray:
         '''Returns the numpy.array equivalent of this vector's first 3 elements.'''
         return self.v[0:3]
     
     @property
-    def A2(self):
+    def A2(self) -> np.ndarray:
         '''Returns the numpy.array equivalent of this vector's first 2 elements.'''
         return self.v[0:2]
     
     @property
-    def x(self):
+    def x(self) -> _Scalar:
         '''Returns the x component of this GVector.'''
         return self.v[0]
     
     @property
-    def y(self):
+    def y(self) -> _Scalar:
         '''Returns the y component of this GVector.'''
         return self.v[1]
     
     @property
-    def z(self):
+    def z(self) -> _Scalar:
         '''Returns the z component of this GVector.'''
         return self.v[2]
     
@@ -353,7 +361,7 @@ class GMatrix(object):
 
     LAST_ROW = np.array([[0., 0., 0., 1.]])
 
-    def __init__(self, v):
+    def __init__(self, v: _MatrixInput) -> None:
         '''
         Args:
           v: A 4x4 or 3x4 numpy.matrix, numpy.ndarray or a list of lists containing 
@@ -366,7 +374,7 @@ class GMatrix(object):
                 self.m[3].tolist())
 
     @classmethod
-    def from_zyx_axis(cls, x, y, z) -> 'GMatrix':
+    def from_zyx_axis(cls, x: _VectorInput, y: _VectorInput, z: _VectorInput) -> 'GMatrix':
         '''Returns rotation only matrix from an x, y and z axis vector.'''
         v3A = [GVector(x).N.A[:3], 
                GVector(y).N.A[:3],
@@ -408,11 +416,18 @@ class GMatrix(object):
     def _add_last_row(cls, m):
         return np.append(m, cls.LAST_ROW, axis=0)
 
+    def _matrix_text(self):
+        return '[\n    ' + ',\n    '.join(str(row) for row in self.L) + ']'
+
     def __str__(self):
-        return '[\n    ' + ',\n    '.join([str(i) for i in self.L]) + ']'
-    
+        from ._simplify import shorthand
+
+        return shorthand(self.m) or self._matrix_text()
+
     def __repr__(self):
-        return self.__class__.__name__ + '(' + str(self) + ')'
+        from ._simplify import shorthand
+
+        return shorthand(self.m) or f'{type(self).__name__}({self._matrix_text()})'
 
     def __mul__(self, other) -> 'GMatrix':
         if isinstance(other, GMatrix):
@@ -479,11 +494,11 @@ class GMatrix(object):
         result[:3, :3] = left @ right_t
         return GMatrix(result)
 
-    def length(self):
+    def length(self) -> np.floating:
         '''Returns the Euclidian length of all components in the matrix.'''
         return np.linalg.norm(self.m[0:3])
 
-    def is_approx_equal(self, other, error=1.e-12):
+    def is_approx_equal(self, other: _MatrixInput, error: float = 1.e-12) -> np.bool_:
         return (self - other).length() < error
 
     def copy(self) -> 'GMatrix':
@@ -495,7 +510,7 @@ class GMatrix(object):
     def get_rotation(self) -> 'GMatrix':
         return GMatrix(self.A[0:3,0:3])
     
-    def get_axis(self, index) -> GVector:
+    def get_axis(self, index: int) -> GVector:
         v = self.A[index]
         return GVector(v[0:3])
 
@@ -932,7 +947,7 @@ def rotZ(degrees: Union[Angle, numbers.Number, None]=90,
     sinr = clean(np.sin(radians))
     return rotZSinCos(sinr, cosr)
 
-def rotZSinCos(sinr, cosr) -> GMatrix:
+def rotZSinCos(sinr: float, cosr: float) -> GMatrix:
     '''Returns a GMatrix that causes a rotation about Z for the given sin/cos pair.'''
     return GMatrix(np.array([[cosr, -sinr, 0.0, 0], 
                               [sinr, cosr, 0, 0], 
@@ -965,7 +980,7 @@ def rotX(degrees: Union[Angle, numbers.Number, None]=90,
     sinr = clean(np.sin(radians))
     return rotXSinCos(sinr, cosr)
     
-def rotXSinCos(sinr, cosr) -> GMatrix:
+def rotXSinCos(sinr: float, cosr: float) -> GMatrix:
     '''Returns a Gmatrix for a rotation about the X axis given a sin/cos pair.'''
     return GMatrix(np.array([[1.0, 0, 0, 0], 
                               [0, cosr, -sinr, 0], 
@@ -998,7 +1013,7 @@ def rotY(degrees: Union[Angle, numbers.Number, None]=90,
     sinr = clean(np.sin(radians))
     return rotYSinCos(sinr, cosr)
     
-def rotYSinCos(sinr, cosr) -> GMatrix:
+def rotYSinCos(sinr: float, cosr: float) -> GMatrix:
     return GMatrix(np.array([[cosr, 0.0, sinr, 0], 
                               [0, 1, 0, 0],
                               [-sinr, 0, cosr, 0], 
@@ -1008,7 +1023,7 @@ ROTY_180: GMatrix = rotY(180)
 ROTY_270: GMatrix = rotY(-90)
     
 
-def normalize(v):
+def normalize(v: _VectorInput) -> GVector:
     '''Returns the normalised value of vector v.'''
     if not isinstance(v, GVector):
         v = GVector(v)
@@ -1073,7 +1088,7 @@ ROTV111_120: GMatrix =GMatrix([
     [0.0, 1.0, 0.0, 0.0],
     [0.0, 0.0, 0.0, 1.0]])
 
-def scale(s) -> GMatrix:
+def scale(s: Union[float, _Components]) -> GMatrix:
     '''Returns a GMatrix that scales by a vector [x,y,z] scalars or [s,s,s].'''
     try:
         v = LIST_3_FLOAT(s)
@@ -1122,42 +1137,56 @@ def rot_to_V(from_v: GVector, to_v: GVector) -> GMatrix:
 
     return rotVSinCos(cross, sinr, cosr)
 
+def _unit_direction(value):
+    vector = value if isinstance(value, GVector) else GVector(value)
+    xyz = vector.A[:3]
+    largest = np.max(np.abs(xyz))
+    if not np.isfinite(largest) or largest == 0:
+        raise VectorInvalidError("Plane alignment requires finite nonzero directions")
+    return GVector(xyz / largest).N
+
+
 def rotAlign(preserve_axis: GVector, align_preserve_axis: GVector, plane_axis: GVector) -> GMatrix:
-    '''Returns a GMatrix that rotates around the preserve_axis in order to align
-    the align_preserve_axis with the plane described by plane_axis.
-    '''
-    preserve_axis = normalize(preserve_axis)
-    align_preserve_axis = normalize(align_preserve_axis)
-    plane_axis = normalize(plane_axis)
-    
-    # Ensure that align_pres_axis is orthogonal to preserve_axis
-    align_pres_axis = preserve_axis.cross3D(align_preserve_axis).cross3D(preserve_axis).N
-    
-    # Find the rotation to the plane for the preserve_axis.
-    to_plane = rotToPlane(preserve_axis, plane_axis)
-    
-    # Find the location that align_preserve_axis end up after the to_plane rotation. 
-    t1_o_align_pres_axis = to_plane * align_pres_axis
-    
-    # Find the rotation to make align_to_plane hit the plane as well.
-    align_to_plane = rotToPlane(t1_o_align_pres_axis, plane_axis)
-    
-    # Apply the transformations in order.
-    result = to_plane.I * align_to_plane * to_plane
+    """Roll about preserve_axis to put the transverse alignment axis in the plane.
 
-    return result
+    Choose the shortest roll, breaking a quarter-turn tie in the positive
+    direction about preserve_axis. An unconstrained roll leaves the frame alone.
+    """
+    span = _unit_direction(preserve_axis)
+    axis = _unit_direction(align_preserve_axis)
+    normal = _unit_direction(plane_axis)
+    side = span.cross3D(axis)
+    if side.length() < 1e-12:
+        # The alignment axis has no transverse component to orient.
+        return IDENTITY.copy()
 
-def rotToPlane(v, plane_normal) -> GMatrix:
-    '''Find the transform that rotates v onto the plane described by plane_normal and going
-    through the origin.
-    '''
-    v = normalize(v)
-    plane_normal = normalize(plane_normal)
-    
-    dot = plane_normal.dot3D(v)
-    cross = plane_normal.cross3D(v)
-    angle = np.arctan2(cross.length(), dot)
-    return rotV(cross, radians=np.pi/2 - angle)
+    side = side.N
+    transverse = side.cross3D(span)
+    # Solve normal dot (transverse * cos + side * sin) == 0.
+    x = normal.dot3D(transverse)
+    y = normal.dot3D(side)
+    if abs(x) < 1e-12:
+        return IDENTITY.copy()
+    if abs(y) < 1e-12:
+        return rotVSinCos(span, 1., 0.)
+    length = np.hypot(x, y)
+    return rotVSinCos(span, -np.sign(y) * x / length, abs(y) / length)
+
+
+def rotToPlane(v: _VectorInput, plane_normal: _VectorInput) -> GMatrix:
+    """Rotate a direction onto a plane, choosing a stable tangent at either pole."""
+    direction = _unit_direction(v)
+    normal = _unit_direction(plane_normal)
+    dot = normal.dot3D(direction)
+    if abs(dot) < 1e-12:
+        return IDENTITY.copy()
+    cross = normal.cross3D(direction)
+    length = cross.length()
+    if length < 1e-12:
+        basis = (X_AXIS, Y_AXIS, Z_AXIS)[np.argmin(np.abs(normal.A[:3]))]
+        return rotVSinCos(normal.cross3D(basis), np.sign(dot), 0.)
+    return rotVSinCos(cross, dot, length)
+
 
 def mirror(axis: GVector) -> GMatrix:
     '''Mirror at the origin about any plane. The axis provided is the normal to the mirror plane.
@@ -1180,131 +1209,212 @@ def mirror(axis: GVector) -> GMatrix:
     # then rotate back to the original frame of reference.
     return m.I * mm * m
 
-def _get_plane_normal(plane_mat, plane_mat_I=None) -> GMatrix:
-    '''Returns a GMatrix representing the vector from the origin to the
-    translation point normal to the projected X-Y plane.'''
-    if not plane_mat_I:
-        plane_mat_I = plane_mat.I
-    p_z = plane_mat_I.get_axis(2)
-    p_trans_dir = rot_to_V(Z_AXIS, p_z)
-    p_trans = plane_mat.get_translation()
-    p_tran_len = -p_z.dot3D(p_trans)
-    return p_trans_dir * translate([0, 0, p_tran_len])
+# For unit directions these tests measure the sine of the angle between
+# planes, or between a line and a plane. Never threshold a world distance.
+_PARALLEL_SINE = 1e-12
 
-def plane_intersect(planeA: GMatrix, planeB: GMatrix) -> GMatrix:
-    '''Find the intersecting line of 2 planes represented as the GMatrix x-y
-    plane. i.e. The Z vector of the plane matrix parameters are the normal
-    to the plane. The result is another GMatrix whose Z axis is the line
-    direction. The X axis of the result will be co-planar with planeA and
-    the Y axis will be normal to plane2. If the planes are co-planar, None
-    is returned.
-    
-    Args:
-      planeA: a GMatrix whose X-Y plane represents the plane (Z is normal).
-      planeB: a GMatrix whose X-Y plane represents the plane (Z is normal).
-    '''
-    
-    # We'll need this a couple of times.
-    planeB_I = planeB.I
 
-    # Find planeB in planeA's frame of reference.
-    to_planeA = planeB_I * planeA
-    to_planeA_I = to_planeA.I
+def _cross3(a, b):
+    """Cross product for one pair of 3-vectors, without NumPy axis dispatch."""
+    return np.array((a[1]*b[2] - a[2]*b[1],
+                     a[2]*b[0] - a[0]*b[2],
+                     a[0]*b[1] - a[1]*b[0]))
 
-    to_planeA_mat = _get_plane_normal(to_planeA_I, to_planeA)
-    
-    # From the origin to the translated origin of planeB, the solution
-    # of the intersection is 2D line perpendicular to the translation
-    # of to_planeA.
-    to_pA_trans = to_planeA_mat.get_translation()
-    
-    # Project a point onto planeA.
-    on_planeA = GVector([to_pA_trans.x, to_pA_trans.y, 0])
-    
-    # Find line direction using Z axis of plane.
-    bz = to_planeA.get_axis(2)
-    intersecting_line_dir = bz.cross3D(Z_AXIS)
-    if clean(intersecting_line_dir.length(), epsilon=1.e-20) == 0:
-        # Planes are coplanar or the origin of planA is on the intersection.
-        return None
-    
-    intersection_direction = ROTX_90 * rot_to_V(intersecting_line_dir, Y_AXIS)
-    x02 = clean(on_planeA.dot3D(on_planeA), epsilon=1.e-20)
-    if x02 == 0:
-        # Line intersects through the origin.
-        interesct_line = intersection_direction
+
+def _unit3(v):
+    length = _hypot(*v)
+    if not length or not _isfinite(length):
+        raise MatrixInvalidError("Intersection requires finite, nonzero frame axes")
+    return v / length
+
+
+def _sheared_normal(frame):
+    """Recover the XY normal when cancellation would amplify rounding error."""
+    from fractions import Fraction
+
+    # Preserve the original binary inputs exactly. Normalizing each axis
+    # first would already lose the small difference that defines this plane.
+    x, y = (np.array([Fraction(float(v)) for v in frame[:3, i]]) for i in (0, 1))
+    normal = _cross3(x, y)
+    # Compare squared sines without taking roots or overflowing a float.
+    if normal @ normal <= Fraction(_PARALLEL_SINE)**2 * (x @ x) * (y @ y):
+        raise MatrixInvalidError("Plane X and Y directions are numerically collinear")
+    # Bound every component by one before returning to floating point.
+    largest = max(abs(v) for v in normal)
+    return _unit3(np.array([float(v / largest) for v in normal]))
+
+
+def _plane_axes(frame):
+    """Return the oriented unit normal and handedness of a plane frame."""
+    # Normalize before crossing so changing units cannot square a large
+    # or small scale. Under shear the Z column need not be perpendicular.
+    x, y, z = (_unit3(frame[:3, i]) for i in range(3))
+    normal = _cross3(x, y)
+    length = _hypot(*normal)
+    # Keep rounding amplification below roughly 100x in the fast path.
+    # This switch affects precision only, not the parallelism cutoff.
+    normal = _sheared_normal(frame) if length < .01 else normal / length
+    orientation = normal @ z
+    if abs(orientation) <= _PARALLEL_SINE:
+        raise MatrixInvalidError("Plane Z direction lies in its XY plane")
+    # Match the positive side of local Z even in a reflected frame.
+    return (-normal, -1) if orientation < 0 else (normal, 1)
+
+
+def _intersection_array(frame):
+    values = np.asarray(frame.A, dtype=float)
+    if not np.isfinite(values).all():
+        raise MatrixInvalidError("Intersection requires a finite frame")
+    return values
+
+
+def plane_intersect(planeA: GMatrix, planeB: GMatrix) -> GMatrix | None:
+    """Return the oriented intersection of two local XY planes.
+
+    The origin is the point on the intersection nearest A's origin.
+    Local Z follows the line, Y opposes A's normal and handedness follows A.
+    Return None for coincident or parallel planes (angle sine <= 1e-12).
+    """
+    a, b = _intersection_array(planeA), _intersection_array(planeB)
+    normal_a, sign = _plane_axes(a)
+    normal_b, _ = _plane_axes(b)
+
+    # Crossing B with A fixes the direction of the line. Near parallelism,
+    # subtract the common component before crossing to avoid cancellation
+    # between nearly equal products. Adding a multiple of A leaves B x A
+    # unchanged. Only use the subtraction for almost parallel normals.
+    dot = normal_b @ normal_a
+    if abs(dot) > .999:
+        normal_delta = normal_b - (normal_a if dot > 0 else -normal_a)
     else:
-        # Compute the 2D line intersection.
-        z0 = to_pA_trans.z
-        line_offset = on_planeA * ((x02 + z0 * z0) / x02)
-        
-        # Compute the matrix representing the line.
-        interesct_line = intersection_direction * translate(line_offset)
-
-    # Put this back in the original/common frame of reference.
-    return planeA * interesct_line.I
-    
-def plane_line_intersect(plane_in: GMatrix, line_in: GMatrix) -> GMatrix:
-    '''Find the interesting point between a plane and a line.
-    The plane is represented as by the GMatrix x-y plane (Z is normal). The
-    line is also a GMatrix whose Z direction is the direction of the line and
-    the line traverses the origin of the frame of reference. Returns None if 
-    there is no intersection. Returns a GMatrix of the intersecting point 
-    maintaining the orientation of the input line but translated so the 
-    origin is at the point of intersection.'''
-    # Algorithm adapted from:
-    #    https://en.wikipedia.org/wiki/Line%E2%80%93plane_intersection
-    
-    plane = plane_in.I
-    line = line_in.I
-    
-    p_z = plane.get_axis(2)
-    l_z = line.get_axis(2)  # The line direction.
-    d = clean(l_z.dot3D(p_z), epsilon=1.e-20)
-    if d == 0:
-        # line is parallel to plane.
+        normal_delta = normal_b
+    z = _cross3(normal_delta, normal_a)
+    sine = _hypot(*z)
+    if sine <= _PARALLEL_SINE:
         return None
-    
-    # Compute how far to extend line to reach the intersecting point.
-    t = p_z.dot3D(plane_in.get_translation() - line_in.get_translation()) / -d
-    
-    result = line * translate(l_z * t)
-    
-    return result.I
+    z *= sign / sine
+    y = -normal_a
+    x = sign * _cross3(y, z)
+
+    # X is tangent to A and perpendicular to the intersection line. Move
+    # along X by t until B's plane equation nB . (pA + t*x - pB) = 0.
+    # nB . x = -sine by construction. Reuse it instead of recomputing a
+    # small dot product. Subtract origins first to remove common offsets.
+    start = a[:3, 3]
+    t = (normal_b @ (start - b[:3, 3])) / sine
+    result = np.eye(4)
+    result[:3, 0], result[:3, 1], result[:3, 2] = x, y, z
+    result[:3, 3] = start + t * x
+    if not np.isfinite(result[:3, 3]).all():
+        raise MatrixInvalidError("Plane intersection exceeds floating-point range")
+    return GMatrix(result)
+
+
+def plane_line_intersect(plane_in: GMatrix, line_in: GMatrix) -> GMatrix | None:
+    """Intersect the plane's local XY plane with the line's local Z axis.
+
+    Preserve the entire line basis and move its origin to the intersection.
+    Return None if the line lies in or is parallel to the plane (angle
+    sine <= 1e-12).
+    """
+    plane, line = _intersection_array(plane_in), _intersection_array(line_in)
+    normal, _ = _plane_axes(plane)
+    direction = _unit3(line[:3, 2])
+    # The dot product is the signed change in plane distance per unit
+    # travel along the line. A zero rate gives no unique intersection.
+    rate = normal @ direction
+    if abs(rate) <= _PARALLEL_SINE:
+        return None
+
+    start = line[:3, 3]
+    t = (normal @ (plane[:3, 3] - start)) / rate
+    result = GMatrix(line)  # Own a floating-point copy, even for integer input.
+    result.A[:3, 3] = start + t * direction
+    if not np.isfinite(result.A[:3, 3]).all():
+        raise MatrixInvalidError("Line intersection exceeds floating-point range")
+    return result
+
+
+def _checked_distance(value):
+    """Keep the original absolute zero cleanup for both distance APIs."""
+    if not _isfinite(value):
+        raise MatrixInvalidError("Distance requires finite coordinates and a finite result")
+    return 0. if abs(value) < 1e-20 else float(value)
+
 
 def distance_between(pointA: GMatrix, pointB: GMatrix) -> float:
-    '''Returns the distance from between 2 points.'''
-    diff = pointA.get_translation() - pointB.get_translation()
-    return clean(diff.length(), epsilon=1.e-20)
+    """Return the Euclidean distance between origins, ignoring orientation."""
+    # math.dist uses a scaled norm. Squaring large differences directly
+    # can overflow even when the distance itself is representable.
+    a, b = pointA.A[:3, 3], pointB.A[:3, 3]
+    if a.dtype.kind in "iu" or b.dtype.kind in "iu":
+        # Keep integer differences smaller than the float spacing at the
+        # original coordinates. Python integers also avoid fixed-width wrap.
+        from fractions import Fraction
+        if not (np.isfinite(a).all() and np.isfinite(b).all()):
+            raise MatrixInvalidError("Point origins must be finite")
+        pairs = zip(a.tolist(), b.tolist())
+        return _checked_distance(_hypot(*(Fraction(x) - Fraction(y) for x, y in pairs)))
+    return _checked_distance(_dist(a, b))
+
+
+def _precise_plane_distance(point, frame, sign):
+    """Recover a small signed offset lost between large tangential terms."""
+    from fractions import Fraction
+
+    # Recompute the scalar triple product from the original coordinates.
+    # Summing rounded projections more accurately would not recover bits
+    # already lost when subtracting the origins or normalizing the normal.
+    def exact(v):
+        return np.array([Fraction(x) for x in v.tolist()])
+
+    xy = _cross3(exact(frame[:3, 0]), exact(frame[:3, 1]))
+    numerator = xy @ (exact(point) - exact(frame[:3, 3]))
+    largest = max(abs(v) for v in xy)
+    scaled_length = _hypot(*(float(v / largest) for v in xy))
+    try:
+        return sign * float(numerator / largest / Fraction(scaled_length))
+    except OverflowError as error:
+        raise MatrixInvalidError("Plane distance exceeds floating-point range") from error
+
 
 def distance_between_point_plane(point: GMatrix, plane: GMatrix) -> float:
-    '''
-    Calculate the perpendicular distance from a point to a plane.
+    """Signed world distance from a point frame's origin to a plane frame's XY plane.
 
-    Parameters:
-      point: GMatrix representing the point's frame. The origin of this 
-            frame is the point.
-      plane: GMatrix representing the plane's frame. The x-y plane of 
-            this frame defines the plane.
+    Positive on the local +Z side, including for reflected frames. A collapsed
+    plane has no well-defined oriented normal and raises MatrixInvalidError.
+    """
+    position = point.A[:3, 3]
+    original = plane.A
+    frame = np.asarray(original, dtype=float)
+    if not np.isfinite(frame).all():
+        raise MatrixInvalidError("Plane frame must be finite")
+    if not np.isfinite(position).all():
+        raise MatrixInvalidError("Point origin must be finite")
+    try:
+        normal, sign = _plane_axes(frame)
+    except MatrixInvalidError:
+        # Finite columns may have lengths beyond float range. Halving only
+        # those columns bounds their norms without changing their directions.
+        huge = np.max(np.abs(frame[:3, :3]), axis=0) > np.finfo(float).max / 2
+        if not huge.any():
+            raise
+        scaled = frame.copy()
+        scaled[:3, :3][:, huge] *= 0.5
+        normal, sign = _plane_axes(scaled)
+    if original.dtype.kind in "iu" or position.dtype.kind in "iu":
+        return _checked_distance(_precise_plane_distance(position, original, sign))
 
-    Returns:
-      distance: The perpendicular distance from the point to the plane.
-    '''
-    # Transform the local plane covector, preserving the side of positive Z.
-    normal = np.linalg.solve(plane.A[:3, :3].T, [0., 0., 1.])
-    plane_normal = GVector(normal).N
+    # Project a single displacement. Projecting both world positions first
+    # would discard small separations far from the coordinate origin.
+    with np.errstate(over="ignore", invalid="ignore"):
+        delta = position - frame[:3, 3]
+        distance = normal @ delta
 
-    # Extract the translation vectors
-    plane_translation = plane.get_translation()  # GVector
-    point_translation = point.get_translation()  # GVector
-
-    # Compute the dot product of the plane's normal with its translation vector
-    # This gives the plane's distance from the origin
-    distance_plane = plane_normal.dot3D(plane_translation)
-
-    # Compute the dot product of the plane's normal with the point's translation vector
-    # This gives the point's distance from the origin in the direction of the plane's normal
-    distance_point = plane_normal.dot3D(point_translation)
-
-    return clean(distance_point - distance_plane, epsilon=1.e-20)
-
+    # Nearly tangent displacements can cancel even after recentering.
+    # Reserve exact products for severe cancellation or intermediate overflow.
+    # A tiny tilt can underflow during normalization yet matter over a
+    # large displacement, even if the unit normal looks axis-aligned.
+    if not _isfinite(distance) or abs(distance) < 1e-6 * _hypot(*delta):
+        distance = _precise_plane_distance(position, frame, sign)
+    return _checked_distance(distance)

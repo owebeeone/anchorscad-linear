@@ -20,6 +20,7 @@ classifiers = [
 ]
 dependencies = [
     "numpy",
+    "transforms3d>=0.4.2,<0.5",
     "anchorscad-test-tools",
 ]
 
