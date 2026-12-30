@@ -11,6 +11,6 @@ version = "static"
 
 [release]
 checks = [
-  ["uv", "run", "--with", "pytest", "--python", "3.10", "python", "-m", "pytest", "-o", "python_files=*_test.py", "-q"],
+  ["uv", "run", "--isolated", "--no-project", "--with", ".", "--with", "pytest", "--python", "3.10", "python", "-m", "pytest", "-o", "python_files=*_test.py", "-q"],
   ["uv", "build", "--out-dir", "dist"],
 ]
